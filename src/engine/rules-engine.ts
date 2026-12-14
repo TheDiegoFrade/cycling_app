@@ -42,7 +42,7 @@ function scopeMatches(scope: RuleScope, ctx: RuleScopeContext): boolean {
   return minute >= scope.minutes[0] && minute < scope.minutes[1];
 }
 
-function substitute(text: string, metric: MetricId, value: number): string {
+export function substitute(text: string, metric: MetricId, value: number): string {
   return text.replace(new RegExp(`\\{${metric}\\}`, 'g'), String(Math.round(value)));
 }
 
@@ -70,6 +70,15 @@ export class RuleEngine {
    * llamadas, una regla que ya estaba "sostenida" no pierde su progreso. */
   setRules(rules: readonly Rule[]): void {
     this.rules = rules;
+  }
+
+  /** Si la regla `id` está en el set actual y su alerta sigue vigente (ya
+   * disparó y la condición se sigue cumpliendo). Sirve a la UI para quitar un
+   * aviso de ajuste/peligro en cuanto se corrige, aunque la regla no traiga
+   * `recovery_message` o el evento 'recover' se haya descartado por competir
+   * con otra regla en el mismo tick. */
+  isActive(id: string): boolean {
+    return this.rules.some((r) => r.id === id) && this.tracking.get(id)?.wasActive === true;
   }
 
   evaluateTick(currentS: number, metrics: MetricsSnapshot, ctx: RuleScopeContext): RuleNotification | null {
