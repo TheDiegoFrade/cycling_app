@@ -5,6 +5,7 @@ import { Clock } from '../../engine/clock';
 import { buildPlan, intervalIndexAt, targetWattsAt } from '../../engine/plan';
 import { SessionEngine } from '../../engine/session';
 import type { EngineEvent } from '../../engine/session';
+import { substitute } from '../../engine/rules-engine';
 import { WakeLockGuard } from '../../devices/wake-lock';
 import { SensorOnlyTrainer } from '../../devices/sensor-only-trainer';
 import { isFreeRide } from '../../core/workout-templates';
@@ -146,6 +147,10 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
         <div class="live-metric">
           <div class="live-metric-label">Cadencia</div>
           <div class="live-metric-row"><span class="live-metric-num num empty" id="cad">—</span><span class="live-metric-sub" id="cadSub">rpm</span></div>
+          <div class="live-cad-rangebar" id="cadRange" hidden>
+            <div class="band" id="cadBand"></div>
+            <div class="marker" id="cadMarker"></div>
+          </div>
         </div>
         <div class="live-metric">
           <div class="live-metric-label">Pulso</div>
@@ -272,6 +277,10 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
   const AUTO_START_PEDAL_S = 3;
   let bannerTimer: ReturnType<typeof setTimeout> | null = null;
   let compactTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Regla cuyo aviso de ajuste/peligro está en pantalla ahora (null si el
+   * banner muestra otra cosa) — para quitarlo en cuanto se corrige y para
+   * refrescar su detalle («72 rpm») con el valor en vivo. */
+  let bannerRule: Rule | null = null;
   const firedMotivation = new Set<string>();
   let pinonSpokeAt: number | null = null;
   let inZoneStreakS = 0;
@@ -651,6 +660,7 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
       clearTimeout(compactTimer);
       compactTimer = null;
     }
+    bannerRule = null; // quien muestra una alerta de regla la vuelve a fijar
     if (kind !== 'info') ridePinonHide(); // una alerta real o la pausa mandan
     $('banner').className = `live-message-overlay live-message-${kind} on`;
     $('bannerTitle').textContent = title;
@@ -676,6 +686,52 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
       compactTimer = null;
     }
     $('banner').classList.remove('on', 'compact');
+    bannerRule = null;
+  }
+
+  /** Rango de cadencia vigente en el bloque actual: el del bloque si lo
+   * trae; si no, el global del perfil (solo si esa alerta está encendida) —
+   * igual que las reglas, donde el bloque siempre gana. */
+  function cadenceRange(): { min?: number; max?: number } {
+    const iv = workout.intervals[currentIndex0];
+    const enabled = appState.settings.factoryRulesEnabled;
+    return {
+      min: iv?.cadence_min ?? (enabled.cadenceFloor ? appState.profile.cadence_floor : undefined),
+      max: iv?.cadence_max ?? (enabled.cadenceCeiling ? appState.profile.cadence_max : undefined),
+    };
+  }
+
+  /** Cadencia en vivo contra su rango objetivo — misma idea que la barra de
+   * potencia: banda = rango permitido, marcador = cadencia actual (verde
+   * dentro, rojo fuera). Puramente visual, no dispara reglas. */
+  function paintCadence(cad: number): void {
+    const { min, max } = cadenceRange();
+    const sub = min !== undefined && max !== undefined ? `rpm · ${min}–${max}` : min !== undefined ? `rpm · mín ${min}` : max !== undefined ? `rpm · máx ${max}` : 'rpm';
+    $('cadSub').textContent = sub;
+    const bar = $('cadRange');
+    const cadEl = $('cad');
+    if (noCadence || (min === undefined && max === undefined)) {
+      bar.hidden = true;
+      cadEl.style.color = '';
+      return;
+    }
+    bar.hidden = false;
+    const lo = min ?? Math.max(0, (max ?? 90) - 30);
+    const hi = max ?? lo + 30;
+    // dominio con margen a ambos lados del rango para ver hacia dónde te sales
+    const pad = Math.max(15, (hi - lo) * 0.6);
+    const dMin = Math.max(0, lo - pad);
+    const dMax = hi + pad;
+    const pct = (v: number) => Math.max(0, Math.min(100, ((v - dMin) / (dMax - dMin)) * 100));
+    const band = $('cadBand');
+    band.style.left = `${min !== undefined ? pct(min) : 0}%`;
+    band.style.width = `${(max !== undefined ? pct(max) : 100) - (min !== undefined ? pct(min) : 0)}%`;
+    const out = cad > 0 && ((min !== undefined && cad < min) || (max !== undefined && cad > max));
+    const color = cad <= 0 ? 'var(--text-muted)' : out ? 'var(--danger)' : 'var(--success)';
+    const marker = $('cadMarker');
+    marker.style.left = `${pct(cad)}%`;
+    marker.style.background = color;
+    cadEl.style.color = cad > 0 ? color : '';
   }
 
   // ── Rampa por RPE: panel, registro de escalones y paro ──────────────
@@ -789,10 +845,21 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
         const cadEl = $('cad');
         cadEl.textContent = noCadence ? '—' : String(Math.round(event.metrics.cadence_10s ?? event.sample.cadence));
         cadEl.classList.toggle('empty', noCadence);
-        const cadenceMin = workout.intervals[currentIndex0]?.cadence_min;
-        // si el bloque no trae piso de cadencia, no se muestra esa parte —
-        // nunca "· piso —".
-        $('cadSub').textContent = cadenceMin !== undefined ? `rpm · piso ${cadenceMin}` : 'rpm';
+        paintCadence(noCadence ? 0 : Math.round(event.metrics.cadence_10s ?? event.sample.cadence));
+
+        // Aviso de regla en pantalla: se quita en cuanto vuelves al rango
+        // (antes se quedaba pegado minutos porque las reglas de cadencia no
+        // traen mensaje de recuperación) y, mientras sigue, su detalle se
+        // actualiza con el valor en vivo para saber si ya vas corrigiendo.
+        if (bannerRule) {
+          if (!engine.isRuleActive(bannerRule.id) || !hasActiveAlert()) {
+            if (hasActiveAlert()) clearBanner();
+            bannerRule = null;
+          } else if (bannerRule.detail !== undefined) {
+            const v = event.metrics[bannerRule.when.metric];
+            if (v !== undefined) $('bannerDetail').textContent = substitute(bannerRule.detail, bannerRule.when.metric, v);
+          }
+        }
 
         const hrEl = $('hr');
         // sin pulso (sin banda, o se cayó) se ve «—», no un 0 que parece lectura
@@ -905,6 +972,7 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
           // porque pasaron unos segundos aunque el problema siga.
           const holdMs = n.level === 'danger' || n.level === 'adjust' ? null : 2600;
           showBanner(kind, n.message, n.detail ?? '', holdMs);
+          if (holdMs === null) bannerRule = n.rule;
           alerts.push({ t: lastElapsedS, level: n.level, message: n.message, ruleId: n.rule.id });
         } else {
           beeper.play('tick');

@@ -260,3 +260,24 @@ describe('RuleEngine: sustitución de {metric}', () => {
     expect(n).toMatchObject({ message: '176 lpm es mucho', detail: 'límite superado por 176' });
   });
 });
+
+describe('RuleEngine: isActive', () => {
+  const scope = { intervalIndex1: 1, intervalType: 'steady' as const, intervalZone: 2 as const, elapsedS: 0 };
+  const rule: Rule = { id: 'cad', when: { metric: 'cadence_10s', op: '<', value: 70 }, scope: 'all', tolerance_s: 0, repeat_s: 4, level: 'adjust', message: 'Sube', sound: 'alarm_low' };
+
+  it('activa al disparar y se apaga en cuanto la condición deja de cumplirse (sin recovery_message)', () => {
+    const engine = new RuleEngine([rule]);
+    expect(engine.isActive('cad')).toBe(false);
+    engine.evaluateTick(0, { cadence_10s: 60 }, scope);
+    expect(engine.isActive('cad')).toBe(true);
+    engine.evaluateTick(1, { cadence_10s: 75 }, scope);
+    expect(engine.isActive('cad')).toBe(false);
+  });
+
+  it('una regla quitada del set deja de estar activa', () => {
+    const engine = new RuleEngine([rule]);
+    engine.evaluateTick(0, { cadence_10s: 60 }, scope);
+    engine.setRules([]);
+    expect(engine.isActive('cad')).toBe(false);
+  });
+});

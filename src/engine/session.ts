@@ -127,6 +127,11 @@ export class SessionEngine {
     this.ruleEngine.setRules(rules);
   }
 
+  /** Ver RuleEngine.isActive. */
+  isRuleActive(id: string): boolean {
+    return this.ruleEngine.isActive(id);
+  }
+
   /** Reemplaza el perfil (hoy: solo se usa para el FTP editable desde el menú
    * ⋯ de Sesión en vivo, ver TORQ_DESIGN.md) sin reiniciar la sesión — el
    * cálculo de watts objetivo (`targetWattsAt`) lee `this.opts.profile.ftp`

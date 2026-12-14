@@ -1472,6 +1472,34 @@ a {
 .live .live-power-rangebar {
   background: var(--border-control);
 }
+/* Rango objetivo de cadencia bajo el número — misma idea que la barra de
+   potencia: banda = rango permitido, marcador = cadencia en vivo. */
+.live-cad-rangebar {
+  position: relative;
+  height: 10px;
+  margin-top: 12px;
+  border-radius: 5px;
+  background: var(--border-control);
+}
+.live-cad-rangebar[hidden] {
+  display: none;
+}
+.live-cad-rangebar .band {
+  position: absolute;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--success);
+  opacity: 0.3;
+}
+.live-cad-rangebar .marker {
+  position: absolute;
+  top: -5px;
+  width: 6px;
+  height: 20px;
+  margin-left: -3px;
+  border-radius: 3px;
+  transition: left 0.3s ease-out;
+}
 .live-bottom-row {
   gap: 20px;
   padding: 0 32px 18px;
