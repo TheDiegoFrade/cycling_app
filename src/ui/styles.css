@@ -1526,6 +1526,147 @@ a {
   margin: 0 32px 24px;
 }
 
+/* ── Diseño A: potencia, cadencia y pulso al mismo nivel ──
+ * Tres tarjetas iguales arriba (cada una con su rango a la vista) y abajo el
+ * tiempo del bloque junto a la gráfica. Las alertas siguen tapando la fila
+ * de arriba igual que antes (.live-message-overlay dentro de .live-center). */
+.live-center {
+  flex: 1.15 1 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+.live-power-col,
+.live-metric {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  padding: 22px 28px 26px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  transition: border-color 0.3s;
+}
+.live-power-row,
+.live-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.live-power-num,
+.live-metric-num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(64px, min(9vw, 16vh), 168px);
+  line-height: 0.85;
+  letter-spacing: -4px;
+}
+.live-power-num.empty,
+.live-metric-num.empty {
+  font-size: 40px;
+  letter-spacing: normal;
+}
+.live-unit {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.live-target-wrap {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 17px;
+  color: var(--text-soft);
+}
+.live-target-num,
+.live-target-label {
+  font-size: inherit;
+  color: inherit;
+}
+.live-target-num {
+  font-weight: 700;
+}
+.live .live-power-rangebar,
+.live-cad-rangebar {
+  width: 100%;
+  height: 12px;
+  margin-top: 8px;
+}
+.live-metric-sub {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+.live-metric.in-range {
+  border-color: color-mix(in srgb, var(--success) 70%, transparent);
+}
+.live-metric.out-range {
+  border-color: var(--danger);
+}
+.live-hr-zones {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 8px;
+}
+.live-hr-zones i {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--c);
+  opacity: 0.25;
+  transition: opacity 0.3s;
+}
+.live-hr-zones i.on {
+  opacity: 1;
+  box-shadow: 0 0 10px var(--c);
+}
+.live-bottom-row {
+  flex: 1 1 0;
+  min-height: 180px;
+  padding: 0 32px 24px;
+}
+.live-block-col {
+  width: clamp(260px, 28vw, 420px);
+  flex-shrink: 0;
+  align-items: flex-start;
+  text-align: left;
+}
+.live-timeleft-num {
+  font-size: clamp(56px, min(7vw, 13vh), 128px);
+}
+.live-block-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border-control);
+  overflow: hidden;
+}
+.live-block-progress > div {
+  width: 0;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--zone);
+  transition: width 1s linear;
+}
+.live-next {
+  margin-top: 0;
+}
+.live .live-graph {
+  flex: 1 1 0;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+}
+/* Piñón flota en la esquina de la gráfica: no empuja nada al aparecer */
+.live-pinon {
+  position: fixed;
+  right: 44px;
+  bottom: 40px;
+  z-index: 7;
+  margin-left: 0;
+}
+
 /* Alertas y mensajes: tarjeta encima de las dos tarjetas de números. */
 .live-message-overlay {
   inset: 18px 32px;
@@ -9105,4 +9246,96 @@ body.remote-body {
   margin: 6px 0 0;
   font-size: 13px;
   text-align: center;
+}
+
+/* Diseño A en celular (al final para ganarle a las reglas de arriba):
+ * vertical = potencia a todo lo ancho, cadencia y pulso lado a lado, y
+ * debajo el tiempo del bloque y la gráfica; acostado = las tres en fila. */
+@media (max-width: 760px) {
+  .live-center {
+    flex: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .live-power-col {
+    grid-column: 1 / -1;
+  }
+  .live-power-col,
+  .live-metric {
+    padding: 14px 18px 18px;
+    border-radius: var(--radius-xl);
+    gap: 8px;
+  }
+  .live-power-num {
+    font-size: clamp(80px, 30vw, 150px);
+  }
+  .live-metric-num {
+    font-size: 56px;
+    letter-spacing: -2px;
+  }
+  .live-unit,
+  .live-metric-sub,
+  .live-target-wrap {
+    font-size: 14px;
+  }
+  .live-target-num,
+  .live-target-label {
+    font-size: inherit;
+  }
+  .live-bottom-row {
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+    gap: 12px;
+    padding: 0 12px 12px;
+  }
+  .live-block-col {
+    width: auto;
+  }
+  .live .live-graph {
+    flex: none;
+    height: 150px;
+    margin: 0 0 env(safe-area-inset-bottom);
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .live-center {
+    flex: 1.15 1 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 6px 16px;
+    gap: 10px;
+  }
+  .live-power-col {
+    grid-column: auto;
+  }
+  .live-power-col,
+  .live-metric {
+    padding: 8px 14px 10px;
+    gap: 4px;
+  }
+  .live-power-num,
+  .live-metric-num {
+    font-size: clamp(40px, 17vh, 96px);
+    letter-spacing: -2px;
+  }
+  .live-bottom-row {
+    flex: 1 1 0;
+    flex-direction: row;
+    min-height: 110px;
+    gap: 10px;
+    padding: 0 16px 8px;
+  }
+  .live-block-col {
+    width: clamp(180px, 26vw, 300px);
+  }
+  .live-target-num,
+  .live-target-label {
+    font-size: inherit;
+  }
+  .live-timeleft-num {
+    font-size: clamp(36px, 14vh, 72px);
+  }
+  .live .live-graph {
+    flex: 1 1 0;
+    height: auto;
+  }
 }

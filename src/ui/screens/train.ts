@@ -120,21 +120,30 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
         <div class="live-power-col">
           <div class="live-col-label">Potencia</div>
           <div class="live-power-row">
-            <span class="live-power-num num empty" id="pw">—</span>
-            <span class="live-target-wrap">
-              <span class="live-target-num num" id="tgt">—</span>
-              <span class="live-target-label">objetivo W</span>
-            </span>
+            <span class="live-power-num num empty" id="pw">—</span><span class="live-unit">W</span>
           </div>
+          <div class="live-target-wrap"><span class="live-target-label">objetivo</span> <span class="live-target-num num" id="tgt">—</span> <span class="live-target-unit">W</span></div>
           <div class="live-power-rangebar">
             <div class="band" id="rangeBand"></div>
             <div class="marker" id="rangeMarker"></div>
           </div>
         </div>
-        <div class="live-block-col">
-          <div class="live-col-label">Quedan del bloque</div>
-          <span class="live-timeleft-num num empty" id="ivLeft">—</span>
-          <div class="live-next" id="ivNext"></div>
+        <div class="live-metric" id="cadCard">
+          <div class="live-metric-label">Cadencia</div>
+          <div class="live-metric-row"><span class="live-metric-num num empty" id="cad">—</span><span class="live-unit">rpm</span></div>
+          <div class="live-metric-sub" id="cadSub">sin rango</div>
+          <div class="live-cad-rangebar" id="cadRange" hidden>
+            <div class="band" id="cadBand"></div>
+            <div class="marker" id="cadMarker"></div>
+          </div>
+        </div>
+        <div class="live-metric" id="hrCard">
+          <div class="live-metric-label">Pulso</div>
+          <div class="live-metric-row"><span class="live-metric-num num empty" id="hr">—</span><span class="live-unit">lpm</span></div>
+          <div class="live-metric-sub" id="hrSub">sin banda</div>
+          <div class="live-hr-zones" id="hrZones" aria-hidden="true">
+            <i style="--c:var(--z1)"></i><i style="--c:var(--z2)"></i><i style="--c:var(--z3)"></i><i style="--c:var(--z4)"></i><i style="--c:var(--z5)"></i>
+          </div>
         </div>
         <div class="live-message-overlay" id="banner" role="status">
           <span class="live-message-icon" aria-hidden="true"></span>
@@ -144,30 +153,23 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
       </div>
 
       <div class="live-bottom-row">
-        <div class="live-metric">
-          <div class="live-metric-label">Cadencia</div>
-          <div class="live-metric-row"><span class="live-metric-num num empty" id="cad">—</span><span class="live-metric-sub" id="cadSub">rpm</span></div>
-          <div class="live-cad-rangebar" id="cadRange" hidden>
-            <div class="band" id="cadBand"></div>
-            <div class="marker" id="cadMarker"></div>
+        <div class="live-block-col">
+          <div class="live-col-label">Quedan del bloque</div>
+          <span class="live-timeleft-num num empty" id="ivLeft">—</span>
+          <div class="live-block-progress"><div id="ivProg"></div></div>
+          <div class="live-next" id="ivNext"></div>
+        </div>
+        <div class="live-graph">
+          <div class="live-graph-legend">
+            <span><i style="background:#fff"></i>Potencia</span>
+            <span><i style="background:var(--z2)"></i>Cadencia</span>
+            <span><i style="background:var(--danger)"></i>Pulso</span>
           </div>
+          <div class="live-timeline" id="timeline"></div>
+          <canvas id="g"></canvas>
         </div>
-        <div class="live-metric">
-          <div class="live-metric-label">Pulso</div>
-          <div class="live-metric-row"><span class="live-metric-num num empty" id="hr">—</span><span class="live-metric-sub" id="hrSub">—</span></div>
-        </div>
-        ${ridePinonHtml()}
       </div>
-
-      <div class="live-graph">
-        <div class="live-graph-legend">
-          <span><i style="background:#fff"></i>Potencia</span>
-          <span><i style="background:var(--z2)"></i>Cadencia</span>
-          <span><i style="background:var(--danger)"></i>Pulso</span>
-        </div>
-        <div class="live-timeline" id="timeline"></div>
-        <canvas id="g"></canvas>
-      </div>
+      ${ridePinonHtml()}
     </div>
     <div class="count" id="count"><div class="ring" id="ring"></div><div class="n num" id="countN">5</div><div class="what" id="countWhat"></div></div>
     <div class="rules" id="rules"><h4>Reglas activas</h4><div id="rulesList"></div></div>
@@ -706,13 +708,15 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
    * dentro, rojo fuera). Puramente visual, no dispara reglas. */
   function paintCadence(cad: number): void {
     const { min, max } = cadenceRange();
-    const sub = min !== undefined && max !== undefined ? `rpm · ${min}–${max}` : min !== undefined ? `rpm · mín ${min}` : max !== undefined ? `rpm · máx ${max}` : 'rpm';
+    const sub = noCadence ? 'sin sensor' : min !== undefined && max !== undefined ? `rango ${min}–${max} rpm` : min !== undefined ? `mínimo ${min} rpm` : max !== undefined ? `máximo ${max} rpm` : 'sin rango';
     $('cadSub').textContent = sub;
     const bar = $('cadRange');
     const cadEl = $('cad');
+    const card = $('cadCard');
     if (noCadence || (min === undefined && max === undefined)) {
       bar.hidden = true;
       cadEl.style.color = '';
+      card.classList.remove('in-range', 'out-range');
       return;
     }
     bar.hidden = false;
@@ -732,6 +736,8 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
     marker.style.left = `${pct(cad)}%`;
     marker.style.background = color;
     cadEl.style.color = cad > 0 ? color : '';
+    card.classList.toggle('in-range', cad > 0 && !out);
+    card.classList.toggle('out-range', out);
   }
 
   // ── Rampa por RPE: panel, registro de escalones y paro ──────────────
@@ -868,12 +874,14 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
         hrEl.classList.toggle('empty', noHr);
         const hrPct = event.metrics.hr_pct_max ?? 0;
         const hz = hrPct < 60 ? 1 : hrPct < 70 ? 2 : hrPct < 80 ? 3 : hrPct < 90 ? 4 : 5;
-        $('hrSub').textContent = noHr ? 'sin banda' : `zona ${hz}`;
-        $('hrSub').style.color = noHr ? '' : zoneColor(hz);
+        $('hrSub').innerHTML = noHr ? 'sin banda' : `<b style="color:${zoneColor(hz)}">Zona ${hz}</b> · ${Math.round(hrPct)}% de tu máximo`;
+        $('hrZones').querySelectorAll('i').forEach((seg, i) => seg.classList.toggle('on', !noHr && i + 1 === hz));
 
         const ivLeftEl = $('ivLeft');
         ivLeftEl.textContent = fmt(currentTimeLeft);
         ivLeftEl.classList.remove('empty');
+        const ivDur = workout.intervals[currentIndex0]?.duration_s ?? 0;
+        $('ivProg').style.width = ivDur > 0 ? `${Math.max(0, Math.min(100, (1 - currentTimeLeft / ivDur) * 100))}%` : '0';
         const next = workout.intervals[currentIndex0 + 1];
         if (next) {
           const nextTargetWatts = targetWattsAt(plan, plan.segStart[currentIndex0 + 1], appState.profile.ftp, engine.intensityPct / 100);
@@ -1247,7 +1255,7 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
   if (sensorOnly) hide(container.querySelector('.live-power-rangebar'));
   if (guided) {
     const label = container.querySelector('.live-target-label');
-    if (label) label.textContent = 'guía W (no se mide)';
+    if (label) label.textContent = 'guía (no se mide)';
     showBanner('info', 'Sin rodillo', `los watts son tu guía, no se graban · ${noCadence ? 'arranca y pausa con el botón' : 'dale «Empezar» o pedalea'}`, 5000);
   }
 
