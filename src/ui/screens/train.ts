@@ -131,7 +131,7 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
         <div class="live-metric" id="cadCard">
           <div class="live-metric-label">Cadencia</div>
           <div class="live-metric-row"><span class="live-metric-num num empty" id="cad">—</span><span class="live-unit">rpm</span></div>
-          <div class="live-metric-sub" id="cadSub">sin rango</div>
+          <div class="live-metric-sub" id="cadSub"></div>
           <div class="live-cad-rangebar" id="cadRange" hidden>
             <div class="band" id="cadBand"></div>
             <div class="marker" id="cadMarker"></div>
@@ -597,6 +597,7 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
     });
   }
   paintLimitsPanel();
+  paintCadence(0); // el rango se ve desde antes de empezar, no «sin rango»
 
   /** Cabecera de zona + info de bloque — solo cambia al empezar un bloque
    * nuevo, no en cada tick. */
@@ -692,14 +693,17 @@ export function renderTrain(container: HTMLElement): (() => void) | void {
   }
 
   /** Rango de cadencia vigente en el bloque actual: el del bloque si lo
-   * trae; si no, el global del perfil (solo si esa alerta está encendida) —
-   * igual que las reglas, donde el bloque siempre gana. */
+   * trae; si no, el global del perfil — el bloque siempre gana, igual que en
+   * las reglas. El global se muestra aunque su alerta esté apagada (antes no
+   * salía la cadencia máxima, que viene apagada de fábrica): la barra es
+   * solo una guía visual; que suene o no lo decide el interruptor del perfil.
+   * cadence_max 999 (o más) es el «sin máximo» por defecto del perfil. */
   function cadenceRange(): { min?: number; max?: number } {
     const iv = workout.intervals[currentIndex0];
-    const enabled = appState.settings.factoryRulesEnabled;
+    const { cadence_floor: floor, cadence_max: ceil } = appState.profile;
     return {
-      min: iv?.cadence_min ?? (enabled.cadenceFloor ? appState.profile.cadence_floor : undefined),
-      max: iv?.cadence_max ?? (enabled.cadenceCeiling ? appState.profile.cadence_max : undefined),
+      min: iv?.cadence_min ?? (floor > 0 ? floor : undefined),
+      max: iv?.cadence_max ?? (ceil > 0 && ceil < 999 ? ceil : undefined),
     };
   }
 
