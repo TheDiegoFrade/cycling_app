@@ -6,7 +6,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
 import { getUserId } from '../_shared/strava.ts';
-import { ADMIN_USER_IDS, COMP_USER_IDS } from '../_shared/coach-access.ts';
+import { ADMIN_USER_IDS } from '../_shared/coach-access.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -84,7 +84,6 @@ Deno.serve(async (req) => {
           ftp: p?.ftp ?? null,
           ftpSource: p?.ftp_source ?? null,
           isCoach: p?.is_coach === true,
-          team: COMP_USER_IDS.has(u.id) || ADMIN_USER_IDS.has(u.id),
         };
       }),
       // deno-lint-ignore no-explicit-any

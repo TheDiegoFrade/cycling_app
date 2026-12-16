@@ -102,7 +102,7 @@ function userRowHtml(u: UserRow): string {
   </tr>`;
 }
 
-export function metricsHtml(m: AdminMetrics, includeTeam: boolean): string {
+export function metricsHtml(m: AdminMetrics, includeTests: boolean): string {
   const t = m.totals;
   const p = m.progress;
   const x = m.problems;
@@ -115,7 +115,7 @@ export function metricsHtml(m: AdminMetrics, includeTeam: boolean): string {
           <p class="hint">Actualizado ${dateTime(m.generatedAt)} · hora de CDMX</p>
         </div>
         <div class="row-actions">
-          <label class="metrics-toggle"><input type="checkbox" id="metrics-team" ${includeTeam ? 'checked' : ''}> Incluir cuentas del equipo y de pruebas</label>
+          <label class="metrics-toggle"><input type="checkbox" id="metrics-tests" ${includeTests ? 'checked' : ''}> Incluir cuentas de prueba</label>
           <button class="btn-light" id="metrics-reload">Actualizar</button>
         </div>
       </div>
@@ -123,7 +123,8 @@ export function metricsHtml(m: AdminMetrics, includeTeam: boolean): string {
       <section>
         <h2>¿Están entrenando?</h2>
         <div class="metrics-grid">
-          ${tile('Entrenaron esta semana', String(t.active7.value), deltaHtml(t.active7, '7'), 'Personas con al menos una sesión en los últimos 7 días')}
+          ${tile('Entrenaron esta semana', String(t.thisWeek.people), `<span class="metric-delta">desde el lunes · la semana pasada: ${t.thisWeek.lastWeekPeople}</span>`)}
+          ${tile('Sesiones esta semana', String(t.thisWeek.sessions), `<span class="metric-delta">desde el lunes · la semana pasada: ${t.thisWeek.lastWeekSessions}</span>`)}
           ${tile('Entrenaron en 30 días', String(t.active30.value), deltaHtml(t.active30), 'Personas con al menos una sesión en los últimos 30 días')}
           ${tile('Sesiones en 30 días', String(t.sessions30.value), deltaHtml(t.sessions30))}
           ${tile('Horas en 30 días', nf.format(t.hours30.value), deltaHtml(t.hours30))}
@@ -216,7 +217,7 @@ export function metricsHtml(m: AdminMetrics, includeTeam: boolean): string {
 
       <section>
         <h2>Personas</h2>
-        <p class="hint">Activo = entrenó en los últimos 10 días. Fitness con su cambio en 6 semanas. Eficiencia = cambio de watts por latido.</p>
+        <p class="hint">Sin cuentas de prueba (salvo que marques la casilla). Activo = entrenó en los últimos 10 días. Fitness con su cambio en 6 semanas. Eficiencia = cambio de watts por latido.</p>
         <div class="panel" style="overflow-x:auto">
           <table class="legal-table admin-table metrics-users">
             <thead><tr><th>Persona</th><th>Estado</th><th>Última sesión</th><th>Sesiones 30 d</th><th>Horas 30 d</th><th>Adherencia</th><th>Fitness (CTL)</th><th>FTP</th><th>Eficiencia</th><th>Piñón 30 d</th><th>Plan</th><th>Suscripción</th></tr></thead>
@@ -234,7 +235,7 @@ export function renderAdminMetrics(container: HTMLElement): void {
     return;
   }
   let input: MetricsInput | null = null;
-  let includeTeam = false;
+  let includeTests = false;
   load();
 
   function load(): void {
@@ -253,10 +254,10 @@ export function renderAdminMetrics(container: HTMLElement): void {
 
   function paint(): void {
     if (!input) return;
-    container.innerHTML = metricsHtml(computeAdminMetrics(input, { includeTeam }), includeTeam);
+    container.innerHTML = metricsHtml(computeAdminMetrics(input, { includeTests }), includeTests);
     container.querySelector('#metrics-reload')!.addEventListener('click', load);
-    container.querySelector<HTMLInputElement>('#metrics-team')!.addEventListener('change', (e) => {
-      includeTeam = (e.target as HTMLInputElement).checked;
+    container.querySelector<HTMLInputElement>('#metrics-tests')!.addEventListener('change', (e) => {
+      includeTests = (e.target as HTMLInputElement).checked;
       paint();
     });
     const tip = container.querySelector<HTMLElement>('#metric-tooltip')!;

@@ -17,7 +17,6 @@ const user = (id: string, over: Partial<MetricsUser> = {}): MetricsUser => ({
   ftp: 200,
   ftpSource: 'manual',
   isCoach: false,
-  team: false,
   ...over,
 });
 const ride = (userId: string, d: number, over: Partial<MetricsSession> = {}): MetricsSession => ({
@@ -57,17 +56,31 @@ describe('computeAdminMetrics', () => {
         sessions: [ride('a', 2), ride('a', 5), ride('b', 20), ride('b', 40), ride('c', 45)],
       }),
     );
-    expect(m.totals.active7).toEqual({ value: 1, previous: 0 });
     expect(m.totals.active30).toEqual({ value: 2, previous: 2 });
     expect(m.totals.sessions30).toEqual({ value: 3, previous: 2 });
     expect(m.totals.hours30.value).toBe(3);
   });
 
-  it('excluye las cuentas del equipo salvo que se pidan', () => {
-    const input = base({ users: [user('a'), user('team', { team: true })], sessions: [ride('a', 1), ride('team', 1)] });
-    expect(computeAdminMetrics(input).totals.users).toBe(1);
-    expect(computeAdminMetrics(input).totals.sessions30.value).toBe(1);
-    expect(computeAdminMetrics(input, { includeTeam: true }).totals.users).toBe(2);
+  it('excluye solo las cuentas de prueba, no al equipo', () => {
+    const input = base({
+      users: [
+        user('a'),
+        user('owner', { email: 'dueno@gmail.com' }),
+        user('t1', { email: 'dueno+prueba@gmail.com' }),
+        user('t2', { email: 'otro+torqtest1@gmail.com' }),
+        user('68c9ddae-cee4-4d2f-8d0f-9553f9fe5782', { email: 'dummy@gmail.com' }),
+      ],
+      sessions: [ride('a', 1), ride('owner', 1), ride('t1', 1)],
+    });
+    expect(computeAdminMetrics(input).totals.users).toBe(2);
+    expect(computeAdminMetrics(input).totals.sessions30.value).toBe(2);
+    expect(computeAdminMetrics(input, { includeTests: true }).totals.users).toBe(5);
+  });
+
+  it('«esta semana» es desde el lunes, no los últimos 7 días', () => {
+    // NOW es miércoles 16 dic: el lunes 14 cuenta, el jueves 10 no.
+    const m = computeAdminMetrics(base({ users: [user('a'), user('b'), user('c')], sessions: [ride('a', 2), ride('a', 1), ride('b', 1), ride('c', 6), ride('c', 9)] }));
+    expect(m.totals.thisWeek).toEqual({ people: 2, sessions: 3, lastWeekPeople: 1, lastWeekSessions: 2 });
   });
 
   it('adherencia: agendados de los últimos 28 días hechos por id o el mismo día', () => {

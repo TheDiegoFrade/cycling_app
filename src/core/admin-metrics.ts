@@ -19,8 +19,18 @@ export interface MetricsUser {
   ftp: number | null;
   ftpSource: string | null;
   isCoach: boolean;
-  /** Cuenta del equipo o de pruebas (se puede excluir). */
-  team: boolean;
+}
+
+/** Cuentas que solo sirven para probar la app (no son personas que
+ * entrenan): fuera de las métricas salvo que se pidan. El equipo (Diego,
+ * Andrea, Joe) sí cuenta: entrenan con Torq de verdad. */
+const TEST_USER_IDS = new Set([
+  '68c9ddae-cee4-4d2f-8d0f-9553f9fe5782', // usuario dummy de pruebas
+  'b73d7ff9-adcb-494a-98fb-c94fdc509b3b', // cuenta de pruebas de Joe
+]);
+
+export function isTestAccount(u: { id: string; email: string }): boolean {
+  return TEST_USER_IDS.has(u.id) || /\+[^@]*(prueba|test)/i.test(u.email);
 }
 
 export interface MetricsSession {
@@ -118,7 +128,8 @@ export interface AdminMetrics {
   totals: {
     users: number;
     newUsers30: Delta;
-    active7: Delta;
+    /** Semana de calendario (desde el lunes), como las gráficas. */
+    thisWeek: { people: number; sessions: number; lastWeekPeople: number; lastWeekSessions: number };
     active30: Delta;
     sessions30: Delta;
     hours30: Delta;
@@ -216,10 +227,10 @@ function firstLast(values: number[], n = 3): { first: number; last: number } | n
   return { first: avg(values.slice(0, n)), last: avg(values.slice(-n)) };
 }
 
-export function computeAdminMetrics(input: MetricsInput, opts: { includeTeam?: boolean } = {}): AdminMetrics {
+export function computeAdminMetrics(input: MetricsInput, opts: { includeTests?: boolean } = {}): AdminMetrics {
   const now = t(input.now);
   const todayKey = dayKey(input.now);
-  const users = input.users.filter((u) => opts.includeTeam || !u.team);
+  const users = input.users.filter((u) => opts.includeTests || !isTestAccount(u));
   const ids = new Set(users.map((u) => u.id));
   const sessions = input.sessions.filter((s) => ids.has(s.userId)).sort((a, b) => t(a.startedAt) - t(b.startedAt));
   const plans = input.plans.filter((p) => ids.has(p.userId));
@@ -373,7 +384,12 @@ export function computeAdminMetrics(input: MetricsInput, opts: { includeTeam?: b
     totals: {
       users: users.length,
       newUsers30: delta((from, to) => users.filter((u) => within(u.createdAt, from, to)).length, 30),
-      active7: delta(activeIn, 7),
+      thisWeek: {
+        people: weeks[11].activeUsers,
+        sessions: weeks[11].sessions,
+        lastWeekPeople: weeks[10].activeUsers,
+        lastWeekSessions: weeks[10].sessions,
+      },
       active30: delta(activeIn, 30),
       sessions30: delta(sessionsIn, 30),
       hours30: delta(hoursIn, 30),
