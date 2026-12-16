@@ -9339,3 +9339,48 @@ body.remote-body {
     height: auto;
   }
 }
+
+/* ── Admin → Métricas (screens/admin-metrics.ts) ───────────────────────── */
+.metrics-screen { max-width: 1180px; }
+.metrics-screen section { margin-top: 28px; }
+.metrics-screen h2 { font-size: 18px; margin: 0 0 10px; }
+.metrics-screen h3 { font-size: 14px; margin: 0 0 10px; color: var(--text-soft); }
+.metrics-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end; }
+.metrics-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text-muted); }
+.metrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.metric-tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.metric-label { font-size: 12px; color: var(--text-muted); }
+.metric-value { font-size: 28px; font-weight: 600; color: var(--text); line-height: 1.1; }
+.metric-delta { font-size: 12px; color: var(--text-muted); }
+.metric-delta.up { color: var(--success); }
+.metric-delta.down { color: var(--danger-text); }
+.metrics-charts, .metrics-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; margin-top: 10px; }
+.metrics-two .panel, .metrics-screen .panel { margin: 0; }
+.metrics-screen section > .panel { margin-top: 10px; }
+.metric-chart { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; }
+.metric-chart figcaption { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--text-soft); margin-bottom: 6px; }
+.metric-chart svg { width: 100%; height: auto; display: block; }
+.metric-chart .grid { stroke: var(--border); stroke-width: 1; }
+.metric-chart .axis { fill: var(--text-label); font-size: 10px; }
+.metric-chart .bar { fill: var(--accent); opacity: 0.85; }
+.metric-chart .bar.current { opacity: 0.55; }
+.metric-chart .metric-bar.hover .bar { opacity: 1; }
+.metric-tooltip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface-active); color: var(--text); border: 1px solid var(--border-control); border-radius: var(--radius-sm); padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.metric-hbars { display: flex; flex-direction: column; gap: 8px; }
+.metric-hbar { display: grid; grid-template-columns: minmax(120px, 200px) 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.metric-hbar-label { color: var(--text-soft); }
+.metric-hbar-track { height: 10px; background: var(--surface-sunken); border-radius: 4px; overflow: hidden; }
+.metric-hbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; min-width: 2px; }
+.metric-hbar-value { min-width: 64px; text-align: right; }
+.metrics-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.metrics-list li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.metrics-users td { white-space: nowrap; }
+.metrics-users td:first-child { display: flex; flex-direction: column; }
+.metric-user { color: var(--text); }
+.metric-status { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.metric-status.ok { color: var(--success); }
+.metric-status.warn { color: var(--z4); }
+.metric-status.bad { color: var(--danger-text); }
+.metric-status.muted { color: var(--text-muted); }
+.metrics-toggle input { width: auto; margin: 0; }
+.metric-hbar-pct { display: inline-block; min-width: 44px; margin-left: 8px; color: var(--text-muted); font-weight: 400; font-size: 12px; }
