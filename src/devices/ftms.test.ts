@@ -156,3 +156,104 @@ describe('BleTrainerAdapter al conectar', () => {
     }
   });
 });
+
+/** Tacx que solo habla FE-C: sin servicio FTMS, con el de Tacx. */
+function fakeTacx() {
+  const writes: number[][] = [];
+  const tx = {
+    properties: { write: true, writeWithoutResponse: true },
+    async writeValueWithResponse(v: Uint8Array) {
+      writes.push(Array.from(v));
+    },
+  };
+  const rx = Object.assign(new EventTarget(), {
+    value: null as DataView | null,
+    async startNotifications() {
+      return rx;
+    },
+  });
+  const service = {
+    async getCharacteristic(name: string) {
+      return name.startsWith('6e40fec2') ? rx : tx;
+    },
+  };
+  const notFound = () => Object.assign(new Error('No Services matching UUID found in Device.'), { name: 'NotFoundError' });
+  const device = Object.assign(new EventTarget(), {
+    name: 'Tacx Flux 12345',
+    gatt: {
+      async connect() {
+        return {
+          async getPrimaryService(uuid: string) {
+            if (uuid === '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e') return service;
+            throw notFound();
+          },
+        };
+      },
+      disconnect() {},
+    },
+  });
+  const send = (bytes: number[]) => {
+    rx.value = new DataView(new Uint8Array(bytes).buffer);
+    rx.dispatchEvent(new Event('characteristicvaluechanged'));
+  };
+  return { device, writes, send };
+}
+
+describe('BleTrainerAdapter con un Tacx FE-C', () => {
+  it('lo busca también por el servicio de Tacx y por nombre', async () => {
+    const fake = fakeTacx();
+    let options: RequestDeviceOptions | null = null;
+    vi.stubGlobal('navigator', {
+      bluetooth: {
+        requestDevice: async (o: RequestDeviceOptions) => {
+          options = o;
+          return fake.device;
+        },
+      },
+    });
+    const trainer = new BleTrainerAdapter();
+    await trainer.connect();
+    expect(options!.filters).toContainEqual({ services: ['6e40fec1-b5a3-f393-e0a9-e50e24dcca9e'] });
+    expect(options!.filters).toContainEqual({ namePrefix: 'Tacx' });
+    expect(options!.optionalServices).toContain('6e40fec1-b5a3-f393-e0a9-e50e24dcca9e');
+    expect(trainer.state).toBe('connected');
+    expect(trainer.protocol).toBe('fec');
+  });
+
+  it('manda ERG, calle y resistencia como pages FE-C y lee potencia y cadencia', async () => {
+    const fake = fakeTacx();
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => fake.device } });
+    const trainer = new BleTrainerAdapter();
+    await trainer.connect();
+    const pages = () => fake.writes.map((w) => w[4]);
+    expect(pages()).toEqual([0x31]); // al enganchar: ERG con el objetivo actual
+    trainer.setTarget(180);
+    await flush();
+    expect(fake.writes.at(-1)!.slice(10, 12)).toEqual([720 & 0xff, 720 >> 8]);
+    trainer.setSimulation(2);
+    await flush();
+    trainer.setResistance(30);
+    await flush();
+    expect(pages()).toEqual([0x31, 0x31, 0x33, 0x30]);
+
+    const readings: { power: number; cadence: number }[] = [];
+    trainer.onReading((r) => readings.push(r));
+    fake.send([0xa4, 0x09, 0x4e, 0x05, 0x19, 1, 88, 0, 0, 0xc8, 0x00, 0, 0]);
+    expect(readings).toEqual([{ power: 200, cadence: 88 }]);
+  });
+
+  it('si no tiene FTMS ni FE-C, lo dice sin reintentar', async () => {
+    const fake = fakeTacx();
+    const notFound = () => Object.assign(new Error('No Services matching UUID found in Device.'), { name: 'NotFoundError' });
+    let connects = 0;
+    fake.device.gatt.connect = async () => {
+      connects++;
+      return { async getPrimaryService(): Promise<never> { throw notFound(); } } as never;
+    };
+    vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => fake.device } });
+    const trainer = new BleTrainerAdapter();
+    const err = await trainer.connect().catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/FTMS o Tacx FE-C/);
+    expect(connects).toBe(1);
+  });
+});

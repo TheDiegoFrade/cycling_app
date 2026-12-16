@@ -10,6 +10,15 @@ import {
   parseFitnessMachineFeature,
   parseIndoorBikeData,
 } from './ftms-protocol';
+import {
+  buildFecBasicResistance,
+  buildFecTargetPower,
+  buildFecTrackResistance,
+  parseFecMessage,
+  TACX_FEC_RX,
+  TACX_FEC_SERVICE,
+  TACX_FEC_TX,
+} from './fec-protocol';
 import type { ConnectionState, FreeMode, TrainerAdapter, TrainerReading } from './types';
 
 /** Resistencia fija cuando el rodillo no soporta la simulación de calle. */
@@ -37,7 +46,7 @@ export function explainTrainerError(err: unknown, deviceName?: string): Error {
     const name = deviceName ? `«${deviceName}»` : 'El rodillo';
     return new Error(
       `${name} no aceptó la conexión: casi siempre es porque otro aparato lo tiene agarrado. ` +
-        'Cierra Zwift, la app de Saris, Wahoo, Rouvy o TrainerRoad en tu celular o tablet (ciérralas por completo, no solo minimizar), ' +
+        'Cierra Zwift, la app de Saris o de Tacx, Wahoo, Rouvy o TrainerRoad en tu celular o tablet (ciérralas por completo, no solo minimizar), ' +
         'apaga el Bluetooth del celular, y si usas reloj o ciclocomputadora Garmin/Wahoo quítale el rodillo como sensor. ' +
         'Después desconecta el rodillo de la corriente 30 segundos, vuelve a conectarlo y dale a «Conectar por Bluetooth» otra vez.',
     );
@@ -47,7 +56,16 @@ export function explainTrainerError(err: unknown, deviceName?: string): Error {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Ni FTMS ni Tacx FE-C: Chrome lo dejó elegir (por el nombre), pero no hay
+ * con qué controlarlo. */
+export const NO_TRAINER_SERVICE_MESSAGE =
+  'Este rodillo no anunció ningún protocolo que Torq sepa usar (FTMS o Tacx FE-C). ' +
+  'Si es Tacx, actualiza su firmware con la app Tacx Utility y vuelve a intentar. ' +
+  'Mientras, puedes entrenar con «Hacer sin rodillo».';
+
 /** Rodillo real vía FTMS (`fitness_machine`), probado contra un Saris H3.
+ * Los Tacx que no anuncian FTMS se controlan con su protocolo propio FE-C
+ * por Bluetooth (fec-protocol.ts); el resto del adaptador es igual.
  * No se puede verificar end-to-end sin el hardware conectado — este código
  * sigue al pie de la letra SPEC.md § Dispositivos (banderas de
  * indoor_bike_data, secuencia de control point, reconexión). */
@@ -57,6 +75,11 @@ export class BleTrainerAdapter implements TrainerAdapter {
   private dataCharacteristic: BluetoothRemoteGATTCharacteristic | null = null;
   private controlCharacteristic: BluetoothRemoteGATTCharacteristic | null = null;
   private statusCharacteristic: BluetoothRemoteGATTCharacteristic | null = null;
+  /** Tacx FE-C: de la app al rodillo y del rodillo a la app. */
+  private fecTx: BluetoothRemoteGATTCharacteristic | null = null;
+  private fecRx: BluetoothRemoteGATTCharacteristic | null = null;
+  /** Con qué protocolo se está hablando con este rodillo. */
+  protocol: 'ftms' | 'fec' = 'ftms';
   private readingCbs = new Set<(r: TrainerReading) => void>();
   private stateCbs = new Set<(s: ConnectionState) => void>();
   private reconnectAttempt = 0;
@@ -86,8 +109,10 @@ export class BleTrainerAdapter implements TrainerAdapter {
     this.manuallyDisconnected = false;
     this.setState('connecting');
     this.device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: ['fitness_machine'] }],
-      optionalServices: ['fitness_machine'],
+      // Tacx viejos anuncian solo su servicio FE-C, y algunos ni eso en el
+      // anuncio: por eso también se busca por nombre.
+      filters: [{ services: ['fitness_machine'] }, { services: [TACX_FEC_SERVICE] }, { namePrefix: 'Tacx' }],
+      optionalServices: ['fitness_machine', TACX_FEC_SERVICE],
     });
     // El aviso de desconexión se escucha hasta que el enganche funcionó: entre
     // reintentos soltamos la conexión a propósito y eso no debe disparar la
@@ -105,6 +130,8 @@ export class BleTrainerAdapter implements TrainerAdapter {
         // Soltar lo que haya quedado a medias: si no, el siguiente intento
         // reusa una conexión rota y falla igual.
         this.device.gatt?.disconnect();
+        // Reintentar no le agrega un protocolo que no tiene.
+        if (err instanceof Error && err.message === NO_TRAINER_SERVICE_MESSAGE) break;
         if (attempt < CONNECT_ATTEMPTS - 1) await wait(CONNECT_RETRY_DELAY_MS);
       }
     }
@@ -134,11 +161,10 @@ export class BleTrainerAdapter implements TrainerAdapter {
   setTarget(watts: number): void {
     this.currentTarget = watts;
     this.controlMode = 'erg';
-    if (this.state !== 'connected' || !this.controlCharacteristic) return;
+    if (this.state !== 'connected' || !this.canSend()) return;
     if (this.pendingWrite || this.lastSentTarget === watts) return;
     this.pendingWrite = true;
-    this.controlCharacteristic
-      .writeValueWithResponse(buildSetTargetPower(watts))
+    this.writeCommand(this.protocol === 'fec' ? buildFecTargetPower(watts) : buildSetTargetPower(watts))
       .then(() => {
         this.lastSentTarget = watts;
         this.lastSentResistance = null; // ya no estamos en modo resistencia
@@ -159,11 +185,10 @@ export class BleTrainerAdapter implements TrainerAdapter {
   setResistance(percent: number): void {
     this.controlMode = 'resistance';
     this.currentResistance = percent;
-    if (this.state !== 'connected' || !this.controlCharacteristic) return;
+    if (this.state !== 'connected' || !this.canSend()) return;
     if (this.pendingResistanceWrite || this.lastSentResistance === percent) return;
     this.pendingResistanceWrite = true;
-    this.controlCharacteristic
-      .writeValueWithResponse(buildSetResistanceLevel(percent))
+    this.writeCommand(this.protocol === 'fec' ? buildFecBasicResistance(percent) : buildSetResistanceLevel(percent))
       .then(() => {
         this.lastSentResistance = percent;
         this.lastSentTarget = null; // ya no estamos en modo ERG
@@ -186,11 +211,10 @@ export class BleTrainerAdapter implements TrainerAdapter {
       return;
     }
     this.controlMode = 'sim';
-    if (this.state !== 'connected' || !this.controlCharacteristic) return;
+    if (this.state !== 'connected' || !this.canSend()) return;
     if (this.pendingSimWrite || this.lastSentGrade === gradePct) return;
     this.pendingSimWrite = true;
-    this.controlCharacteristic
-      .writeValueWithResponse(buildSetIndoorBikeSimulation(gradePct))
+    this.writeCommand(this.protocol === 'fec' ? buildFecTrackResistance(gradePct) : buildSetIndoorBikeSimulation(gradePct))
       .then(() => {
         this.lastSentGrade = gradePct;
         this.lastSentTarget = null;
@@ -217,6 +241,11 @@ export class BleTrainerAdapter implements TrainerAdapter {
 
   /** El comando del modo en el que debe estar el rodillo ahora. */
   private currentModeCommand(): Uint8Array {
+    if (this.protocol === 'fec') {
+      if (this.controlMode === 'sim') return buildFecTrackResistance(this.currentGrade);
+      if (this.controlMode === 'resistance') return buildFecBasicResistance(this.currentResistance);
+      return buildFecTargetPower(this.currentTarget);
+    }
     if (this.controlMode === 'sim') return buildSetIndoorBikeSimulation(this.currentGrade);
     if (this.controlMode === 'resistance') return buildSetResistanceLevel(this.currentResistance);
     return buildSetTargetPower(this.currentTarget);
@@ -243,10 +272,47 @@ export class BleTrainerAdapter implements TrainerAdapter {
     this.stateCbs.forEach((cb) => cb(s));
   }
 
+  private canSend(): boolean {
+    return this.protocol === 'fec' ? this.fecTx !== null : this.controlCharacteristic !== null;
+  }
+
+  /** Manda un comando ya armado por el canal del protocolo de este rodillo. */
+  private writeCommand(bytes: Uint8Array): Promise<void> {
+    if (this.protocol === 'fec') {
+      const tx = this.fecTx;
+      if (!tx) return Promise.reject(new Error('sin canal FE-C'));
+      // Con respuesta si la acepta (sabemos que llegó); si no, sin respuesta.
+      return tx.properties && !tx.properties.write && tx.properties.writeWithoutResponse
+        ? tx.writeValueWithoutResponse(bytes)
+        : tx.writeValueWithResponse(bytes);
+    }
+    if (!this.controlCharacteristic) return Promise.reject(new Error('sin control point'));
+    return this.controlCharacteristic.writeValueWithResponse(bytes);
+  }
+
   private async attachToDevice(): Promise<void> {
     if (!this.device?.gatt) throw new Error('dispositivo sin GATT server');
     const server = await this.device.gatt.connect();
-    const service = await server.getPrimaryService('fitness_machine');
+    let service: BluetoothRemoteGATTService;
+    try {
+      service = await server.getPrimaryService('fitness_machine');
+    } catch (ftmsErr) {
+      // Si se cayó el canal, es un error de conexión (se reintenta), no
+      // que el rodillo no hable FTMS.
+      const message = ftmsErr instanceof Error ? ftmsErr.message : String(ftmsErr);
+      if (isGattChannelError(message)) throw ftmsErr;
+      let fec: BluetoothRemoteGATTService;
+      try {
+        fec = await server.getPrimaryService(TACX_FEC_SERVICE);
+      } catch (fecErr) {
+        const fecMessage = fecErr instanceof Error ? fecErr.message : String(fecErr);
+        if (isGattChannelError(fecMessage)) throw fecErr;
+        throw new Error(NO_TRAINER_SERVICE_MESSAGE);
+      }
+      await this.attachFec(fec);
+      return;
+    }
+    this.protocol = 'ftms';
 
     this.dataCharacteristic = await service.getCharacteristic('indoor_bike_data');
     this.dataCharacteristic.addEventListener('characteristicvaluechanged', this.handleDataChanged);
@@ -287,6 +353,38 @@ export class BleTrainerAdapter implements TrainerAdapter {
     this.reconnectAttempt = 0;
     this.setState('connected');
   }
+
+  /** Tacx FE-C: notificaciones con la potencia y la cadencia, y el canal
+   * para mandar ERG / calle / resistencia. No hay «pedir control» ni
+   * «start»: el rodillo obedece el primer comando. Los Tacx con FE-C
+   * aceptan la calle simulada (page 51). */
+  private async attachFec(service: BluetoothRemoteGATTService): Promise<void> {
+    this.protocol = 'fec';
+    this.controlCharacteristic = null;
+    this.dataCharacteristic = null;
+    this.fecRx?.removeEventListener('characteristicvaluechanged', this.handleFecData);
+    this.fecRx = await service.getCharacteristic(TACX_FEC_RX);
+    this.fecRx.addEventListener('characteristicvaluechanged', this.handleFecData);
+    await this.fecRx.startNotifications();
+    this.fecTx = await service.getCharacteristic(TACX_FEC_TX);
+    this.setFreeMode('sim');
+    await this.writeCommand(this.currentModeCommand());
+    this.markSent();
+    this.reconnectAttempt = 0;
+    this.setState('connected');
+  }
+
+  private handleFecData = (): void => {
+    try {
+      if (!this.fecRx?.value) return;
+      const reading = parseFecMessage(this.fecRx.value);
+      if (!reading) return;
+      if (reading.cadence !== null) this.lastCadence = reading.cadence;
+      this.readingCbs.forEach((cb) => cb({ power: reading.power ?? 0, cadence: reading.cadence ?? this.lastCadence }));
+    } catch (err) {
+      console.error('[fec] no se pudo leer el dato del rodillo', err);
+    }
+  };
 
   // envuelto en try/catch: esto corre dentro del callback nativo de
   // `characteristicvaluechanged` — una excepción sin capturar ahí (p. ej.

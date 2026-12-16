@@ -3,6 +3,7 @@
  * solo por esto (ver SPEC.md: dependencias mínimas). */
 interface BluetoothRemoteGATTCharacteristic extends EventTarget {
   readonly value: DataView | null;
+  readonly properties?: { write: boolean; writeWithoutResponse: boolean };
   readValue(): Promise<DataView>;
   writeValueWithResponse(value: Uint8Array): Promise<void>;
   writeValueWithoutResponse(value: Uint8Array): Promise<void>;
@@ -27,7 +28,7 @@ interface BluetoothDevice extends EventTarget {
 }
 
 interface RequestDeviceOptions {
-  filters?: Array<{ services?: string[] }>;
+  filters?: Array<{ services?: string[]; namePrefix?: string }>;
   optionalServices?: string[];
   acceptAllDevices?: boolean;
 }
